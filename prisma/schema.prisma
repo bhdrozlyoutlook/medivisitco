@@ -14,50 +14,162 @@ enum VisitStatus {
   CANCELLED
 }
 
+enum VisitOutcome {
+  POSITIVE
+  FOLLOW_UP
+  NO_DECISION
+  NEGATIVE
+  NO_SHOW
+  OTHER
+}
+
 enum IdempotencyState {
   PENDING
   COMPLETED
 }
 
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum SignupRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum TaskStatus {
+  OPEN
+  COMPLETED
+}
+
+enum NotificationType {
+  TASK_DUE
+  TASK_OVERDUE
+  VISIT_UPCOMING
+  SYSTEM
+}
+
 model Organization {
-  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  slug               String              @unique @db.VarChar(80)
-  name               String              @db.VarChar(200)
-  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt          DateTime?           @map("deleted_at") @db.Timestamptz(6)
-  users              User[]
-  roles              Role[]
-  userRoles          UserRole[]
-  rolePermissions    RolePermission[]
-  customers          Customer[]
-  visits             Visit[]
-  idempotencyRecords IdempotencyRecord[]
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug                String               @unique @db.VarChar(80)
+  name                String               @db.VarChar(200)
+  businessEmail       String?              @map("business_email") @db.VarChar(320)
+  phone               String?              @db.VarChar(50)
+  address             String?              @db.VarChar(1000)
+  timeZone            String               @default("Europe/Istanbul") @map("time_zone") @db.VarChar(100)
+  status              OrganizationStatus   @default(ACTIVE)
+  plan                String               @default("STARTER") @db.VarChar(50)
+  userLimit           Int                  @default(10) @map("user_limit")
+  approvedAt          DateTime?            @map("approved_at") @db.Timestamptz(6)
+  approvedBy          String?              @map("approved_by") @db.VarChar(255)
+  suspendedAt         DateTime?            @map("suspended_at") @db.Timestamptz(6)
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt           DateTime?            @map("deleted_at") @db.Timestamptz(6)
+  users               User[]
+  roles               Role[]
+  userRoles           UserRole[]
+  rolePermissions     RolePermission[]
+  customers           Customer[]
+  visits              Visit[]
+  idempotencyRecords  IdempotencyRecord[]
+  signupRequests      SignupRequest[]
+  auditLogs           AuditLog[]
+  tasks               Task[]
+  notifications       Notification[]
+  customerNotes       CustomerNote[]
+  customerAttachments CustomerAttachment[]
+  customerContacts    CustomerContact[]
 
   @@map("organizations")
 }
 
+model SignupRequest {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyName        String              @map("company_name") @db.VarChar(200)
+  contactName        String              @map("contact_name") @db.VarChar(200)
+  email              String              @db.VarChar(320)
+  phone              String?             @db.VarChar(50)
+  sector             String?             @db.VarChar(100)
+  estimatedUserCount Int?                @map("estimated_user_count")
+  message            String?             @db.Text
+  status             SignupRequestStatus @default(PENDING)
+  adminNote          String?             @map("admin_note") @db.Text
+  reviewedAt         DateTime?           @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy         String?             @map("reviewed_by") @db.VarChar(255)
+  organizationId     String?             @unique @map("organization_id") @db.Uuid
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization       Organization?       @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  @@index([status, id])
+  @@index([email, status])
+  @@map("signup_requests")
+}
+
+model PlatformAuditLog {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actor      String   @db.VarChar(255)
+  action     String   @db.VarChar(120)
+  targetType String   @map("target_type") @db.VarChar(100)
+  targetId   String   @map("target_id") @db.Uuid
+  metadata   Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@map("platform_audit_logs")
+}
+
 model User {
-  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  externalAuthId String?      @map("external_auth_id") @db.VarChar(255)
-  email          String       @db.VarChar(320)
-  displayName    String       @map("display_name") @db.VarChar(200)
-  isActive       Boolean      @default(true) @map("is_active")
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
-  createdBy      String?      @map("created_by") @db.Uuid
-  updatedBy      String?      @map("updated_by") @db.Uuid
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  userRoles      UserRole[]
-  assignedVisits Visit[]      @relation("AssignedUser")
+  id                         String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId             String               @map("organization_id") @db.Uuid
+  externalAuthId             String?              @map("external_auth_id") @db.VarChar(255)
+  email                      String               @db.VarChar(320)
+  displayName                String               @map("display_name") @db.VarChar(200)
+  isActive                   Boolean              @default(true) @map("is_active")
+  createdAt                  DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt                  DateTime?            @map("deleted_at") @db.Timestamptz(6)
+  createdBy                  String?              @map("created_by") @db.Uuid
+  updatedBy                  String?              @map("updated_by") @db.Uuid
+  organization               Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  userRoles                  UserRole[]
+  assignedVisits             Visit[]              @relation("AssignedUser")
+  assignedTasks              Task[]               @relation("AssignedTaskUser")
+  auditLogs                  AuditLog[]           @relation("AuditActor")
+  notifications              Notification[]
+  customerNotesCreated       CustomerNote[]       @relation("CustomerNoteCreatedBy")
+  customerNotesUpdated       CustomerNote[]       @relation("CustomerNoteUpdatedBy")
+  customerAttachmentsCreated CustomerAttachment[] @relation("CustomerAttachmentCreatedBy")
+  customerAttachmentsUpdated CustomerAttachment[] @relation("CustomerAttachmentUpdatedBy")
+  customerContactsCreated    CustomerContact[]    @relation("CustomerContactCreatedBy")
+  customerContactsUpdated    CustomerContact[]    @relation("CustomerContactUpdatedBy")
 
   @@unique([organizationId, id])
   @@unique([organizationId, email])
   @@unique([organizationId, externalAuthId])
   @@index([organizationId, deletedAt, id])
   @@map("users")
+}
+
+model AuditLog {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  actorUserId    String?      @map("actor_user_id") @db.Uuid
+  action         String       @db.VarChar(120)
+  entityType     String       @map("entity_type") @db.VarChar(100)
+  entityId       String?      @map("entity_id") @db.Uuid
+  metadata       Json?
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actorUser      User?        @relation("AuditActor", fields: [organizationId, actorUserId], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt, id])
+  @@index([organizationId, entityType, entityId, createdAt])
+  @@map("audit_logs")
 }
 
 model Role {
@@ -121,38 +233,150 @@ model RolePermission {
 }
 
 model Customer {
-  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  name           String       @db.VarChar(200)
-  email          String?      @db.VarChar(320)
-  phone          String?      @db.VarChar(50)
-  address        String?      @db.VarChar(1000)
-  externalRef    String?      @map("external_ref") @db.VarChar(120)
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
-  createdBy      String?      @map("created_by") @db.Uuid
-  updatedBy      String?      @map("updated_by") @db.Uuid
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  name           String               @db.VarChar(200)
+  email          String?              @db.VarChar(320)
+  phone          String?              @db.VarChar(50)
+  address        String?              @db.VarChar(1000)
+  externalRef    String?              @map("external_ref") @db.VarChar(120)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?            @map("deleted_at") @db.Timestamptz(6)
+  createdBy      String?              @map("created_by") @db.Uuid
+  updatedBy      String?              @map("updated_by") @db.Uuid
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   visits         Visit[]
+  tasks          Task[]
+  notes          CustomerNote[]
+  attachments    CustomerAttachment[]
+  contacts       CustomerContact[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, externalRef])
   @@index([organizationId, deletedAt, id])
   @@index([organizationId, name])
+  @@index([organizationId, createdAt])
   @@map("customers")
 }
 
-model Visit {
+model CustomerContact {
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String       @map("organization_id") @db.Uuid
   customerId     String       @map("customer_id") @db.Uuid
+  name           String       @db.VarChar(200)
+  title          String?      @db.VarChar(150)
+  department     String?      @db.VarChar(150)
+  email          String?      @db.VarChar(320)
+  phone          String?      @db.VarChar(50)
+  notes          String?      @db.Text
+  isPrimary      Boolean      @default(false) @map("is_primary")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  createdBy      String       @map("created_by") @db.Uuid
+  updatedBy      String       @map("updated_by") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer       Customer     @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  author         User         @relation("CustomerContactCreatedBy", fields: [organizationId, createdBy], references: [organizationId, id], onDelete: Restrict)
+  updatedByUser  User         @relation("CustomerContactUpdatedBy", fields: [organizationId, updatedBy], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, customerId, deletedAt, name, id])
+  @@index([organizationId, customerId, isPrimary, deletedAt])
+  @@map("customer_contacts")
+}
+
+model CustomerNote {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  customerId     String       @map("customer_id") @db.Uuid
+  body           String       @db.Text
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  createdBy      String       @map("created_by") @db.Uuid
+  updatedBy      String       @map("updated_by") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer       Customer     @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  author         User         @relation("CustomerNoteCreatedBy", fields: [organizationId, createdBy], references: [organizationId, id], onDelete: Restrict)
+  updatedByUser  User         @relation("CustomerNoteUpdatedBy", fields: [organizationId, updatedBy], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, customerId, deletedAt, createdAt, id])
+  @@map("customer_notes")
+}
+
+model CustomerAttachment {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String       @map("organization_id") @db.Uuid
+  customerId      String       @map("customer_id") @db.Uuid
+  storageProvider String       @default("local") @map("storage_provider") @db.VarChar(50)
+  storageKey      String       @unique @map("storage_key") @db.VarChar(500)
+  originalName    String       @map("original_name") @db.VarChar(255)
+  mimeType        String       @map("mime_type") @db.VarChar(150)
+  sizeBytes       BigInt       @map("size_bytes") @db.BigInt
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  createdBy       String       @map("created_by") @db.Uuid
+  updatedBy       String       @map("updated_by") @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer        Customer     @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  author          User         @relation("CustomerAttachmentCreatedBy", fields: [organizationId, createdBy], references: [organizationId, id], onDelete: Restrict)
+  updatedByUser   User         @relation("CustomerAttachmentUpdatedBy", fields: [organizationId, updatedBy], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, customerId, deletedAt, createdAt, id])
+  @@map("customer_attachments")
+}
+
+model Visit {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  customerId     String        @map("customer_id") @db.Uuid
+  assignedUserId String?       @map("assigned_user_id") @db.Uuid
+  title          String        @db.VarChar(200)
+  notes          String?       @db.Text
+  outcome        VisitOutcome?
+  resultSummary  String?       @map("result_summary") @db.Text
+  nextAction     String?       @map("next_action") @db.VarChar(500)
+  followUpAt     DateTime?     @map("follow_up_at") @db.Timestamptz(6)
+  status         VisitStatus   @default(PLANNED)
+  scheduledAt    DateTime?     @map("scheduled_at") @db.Timestamptz(6)
+  startedAt      DateTime?     @map("started_at") @db.Timestamptz(6)
+  completedAt    DateTime?     @map("completed_at") @db.Timestamptz(6)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  createdBy      String?       @map("created_by") @db.Uuid
+  updatedBy      String?       @map("updated_by") @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer       Customer      @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
+  assignedUser   User?         @relation("AssignedUser", fields: [organizationId, assignedUserId], references: [organizationId, id], onDelete: Restrict)
+  tasks          Task[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, deletedAt, id])
+  @@index([organizationId, customerId, deletedAt, id])
+  @@index([organizationId, assignedUserId, status, scheduledAt])
+  @@index([organizationId, status, scheduledAt])
+  @@index([organizationId, scheduledAt])
+  @@index([organizationId, outcome, completedAt])
+  @@index([organizationId, followUpAt])
+  @@map("visits")
+}
+
+model Task {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  customerId     String       @map("customer_id") @db.Uuid
+  visitId        String?      @map("visit_id") @db.Uuid
   assignedUserId String?      @map("assigned_user_id") @db.Uuid
   title          String       @db.VarChar(200)
-  notes          String?      @db.Text
-  status         VisitStatus  @default(PLANNED)
-  scheduledAt    DateTime?    @map("scheduled_at") @db.Timestamptz(6)
-  startedAt      DateTime?    @map("started_at") @db.Timestamptz(6)
+  description    String?      @db.Text
+  status         TaskStatus   @default(OPEN)
+  dueAt          DateTime?    @map("due_at") @db.Timestamptz(6)
   completedAt    DateTime?    @map("completed_at") @db.Timestamptz(6)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -161,14 +385,39 @@ model Visit {
   updatedBy      String?      @map("updated_by") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   customer       Customer     @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
-  assignedUser   User?        @relation("AssignedUser", fields: [organizationId, assignedUserId], references: [organizationId, id], onDelete: Restrict)
+  visit          Visit?       @relation(fields: [organizationId, visitId], references: [organizationId, id], onDelete: Restrict)
+  assignedUser   User?        @relation("AssignedTaskUser", fields: [organizationId, assignedUserId], references: [organizationId, id], onDelete: Restrict)
 
   @@unique([organizationId, id])
-  @@index([organizationId, deletedAt, id])
-  @@index([organizationId, customerId, deletedAt, id])
-  @@index([organizationId, assignedUserId, status, scheduledAt])
-  @@index([organizationId, status, scheduledAt])
-  @@map("visits")
+  @@index([organizationId, customerId, status, dueAt, id])
+  @@index([organizationId, assignedUserId, status, dueAt, id])
+  @@index([organizationId, status, dueAt, id])
+  @@index([organizationId, visitId])
+  @@map("tasks")
+}
+
+model Notification {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  key            String           @db.VarChar(500)
+  type           NotificationType
+  title          String           @db.VarChar(200)
+  message        String           @db.VarChar(1000)
+  targetUrl      String?          @map("target_url") @db.VarChar(500)
+  entityType     String?          @map("entity_type") @db.VarChar(100)
+  entityId       String?          @map("entity_id") @db.Uuid
+  scheduledFor   DateTime?        @map("scheduled_for") @db.Timestamptz(6)
+  readAt         DateTime?        @map("read_at") @db.Timestamptz(6)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, userId, key])
+  @@index([organizationId, userId, readAt, createdAt, id])
+  @@index([organizationId, userId, scheduledFor])
+  @@index([organizationId, entityType, entityId])
+  @@map("notifications")
 }
 
 model IdempotencyRecord {

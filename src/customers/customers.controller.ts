@@ -42,6 +42,15 @@ export class CustomersController {
     return this.customers.get(principal, id);
   }
 
+  @Get(':id/profile')
+  @RequirePermissions('customers.read', 'visits.read', 'tasks.read')
+  getProfile(
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.customers.getProfile(principal, id);
+  }
+
   @Post()
   @Idempotent()
   @RequirePermissions('customers.write')

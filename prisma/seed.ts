@@ -1,23 +1,28 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-const organizationId = "11111111-1111-4111-8111-111111111111";
-const userId = "22222222-2222-4222-8222-222222222222";
-const roleId = "33333333-3333-4333-8333-333333333333";
+const organizationId = '11111111-1111-4111-8111-111111111111';
+const userId = '22222222-2222-4222-8222-222222222222';
+const roleId = '33333333-3333-4333-8333-333333333333';
 
 const permissions = [
-  "customers.read",
-  "customers.write",
-  "visits.read",
-  "visits.write",
+  'customers.read',
+  'customers.write',
+  'visits.read',
+  'visits.write',
+  'tasks.read',
+  'tasks.write',
+  'users.read',
+  'users.write',
+  'settings.manage',
 ];
 
 async function main(): Promise<void> {
   await prisma.organization.upsert({
     where: { id: organizationId },
     update: {},
-    create: { id: organizationId, slug: "demo", name: "Demo Organization" },
+    create: { id: organizationId, slug: 'demo', name: 'Demo Organization' },
   });
 
   await prisma.user.upsert({
@@ -26,8 +31,8 @@ async function main(): Promise<void> {
     create: {
       id: userId,
       organizationId,
-      email: "demo@example.com",
-      displayName: "Demo User",
+      email: 'demo@example.com',
+      displayName: 'Demo User',
     },
   });
 
@@ -37,8 +42,8 @@ async function main(): Promise<void> {
     create: {
       id: roleId,
       organizationId,
-      name: "Admin",
-      description: "Development administrator",
+      name: 'Admin',
+      description: 'Development administrator',
       createdBy: userId,
     },
   });

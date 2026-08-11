@@ -29,4 +29,86 @@ describe('CustomersService', () => {
     expect(args.where.organizationId).toBe(principal.organizationId);
     expect(args.where.deletedAt).toBeNull();
   });
+
+  it('scopes customer profile visits and tasks to the requested tenant', async () => {
+    let visitArgs: unknown;
+    let taskArgs: unknown;
+    let noteArgs: unknown;
+    let attachmentArgs: unknown;
+    let contactArgs: unknown;
+    const prisma = {
+      customer: {
+        findFirst: () =>
+          Promise.resolve({
+            id: '44444444-4444-4444-8444-444444444444',
+            organizationId: principal.organizationId,
+          }),
+      },
+      visit: {
+        findMany: (args: unknown) => {
+          visitArgs = args;
+          return Promise.resolve([]);
+        },
+        count: () => Promise.resolve(0),
+      },
+      task: {
+        findMany: (args: unknown) => {
+          taskArgs = args;
+          return Promise.resolve([]);
+        },
+        count: () => Promise.resolve(0),
+      },
+      customerNote: {
+        findMany: (args: unknown) => {
+          noteArgs = args;
+          return Promise.resolve([]);
+        },
+        count: () => Promise.resolve(0),
+      },
+      customerAttachment: {
+        findMany: (args: unknown) => {
+          attachmentArgs = args;
+          return Promise.resolve([]);
+        },
+        count: () => Promise.resolve(0),
+      },
+      customerContact: {
+        findMany: (args: unknown) => {
+          contactArgs = args;
+          return Promise.resolve([]);
+        },
+        count: () => Promise.resolve(0),
+      },
+      user: { findMany: () => Promise.resolve([]) },
+    } as unknown as PrismaService;
+    const service = new CustomersService(prisma);
+    const customerId = '44444444-4444-4444-8444-444444444444';
+
+    await service.getProfile(principal, customerId);
+
+    const visits = visitArgs as {
+      where: { organizationId: string; customerId: string; deletedAt: null };
+    };
+    const tasks = taskArgs as {
+      where: { organizationId: string; customerId: string; deletedAt: null };
+    };
+    const notes = noteArgs as {
+      where: { organizationId: string; customerId: string; deletedAt: null };
+    };
+    const attachments = attachmentArgs as {
+      where: { organizationId: string; customerId: string; deletedAt: null };
+    };
+    const contacts = contactArgs as {
+      where: { organizationId: string; customerId: string; deletedAt: null };
+    };
+    expect(visits.where).toEqual({
+      organizationId: principal.organizationId,
+      customerId,
+      deletedAt: null,
+    });
+    expect(tasks.where).toEqual(visits.where);
+    expect(notes.where).toEqual(visits.where);
+    expect(attachments.where).toEqual(visits.where);
+    expect(contacts.where).toEqual(visits.where);
+  });
 });

@@ -13,7 +13,7 @@ export class CreateVisitDto {
 
   @IsOptional()
   @IsUUID()
-  assignedUserId?: string;
+  assignedUserId?: string | null;
 
   @IsString()
   @MinLength(1)

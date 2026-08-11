@@ -4,6 +4,9 @@ export type AppEnvironment = {
   DATABASE_URL: string;
   AUTH_PROVIDER: 'placeholder';
   IDEMPOTENCY_TTL_HOURS: number;
+  PLATFORM_ADMIN_KEY: string;
+  APP_TIMEZONE: string;
+  CUSTOMER_FILE_STORAGE_PATH: string;
 };
 
 function stringValue(value: unknown, fallback: string, name: string): string {
@@ -23,6 +26,22 @@ export function validateEnvironment(
     'placeholder',
     'AUTH_PROVIDER',
   );
+  const nodeEnv = stringValue(values.NODE_ENV, 'development', 'NODE_ENV');
+  const platformAdminKey = stringValue(
+    values.PLATFORM_ADMIN_KEY,
+    nodeEnv === 'production' ? '' : 'medivisitco-local-admin-2026',
+    'PLATFORM_ADMIN_KEY',
+  );
+  const appTimezone = stringValue(
+    values.APP_TIMEZONE,
+    'Europe/Istanbul',
+    'APP_TIMEZONE',
+  );
+  const customerFileStoragePath = stringValue(
+    values.CUSTOMER_FILE_STORAGE_PATH,
+    './uploads',
+    'CUSTOMER_FILE_STORAGE_PATH',
+  );
 
   if (!databaseUrl.startsWith('postgresql://')) {
     throw new Error('DATABASE_URL must be a PostgreSQL connection URL');
@@ -36,12 +55,23 @@ export function validateEnvironment(
   if (authProvider !== 'placeholder') {
     throw new Error(`Unsupported AUTH_PROVIDER: ${authProvider}`);
   }
+  if (platformAdminKey.length < 24) {
+    throw new Error('PLATFORM_ADMIN_KEY must contain at least 24 characters');
+  }
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: appTimezone }).format();
+  } catch {
+    throw new Error('APP_TIMEZONE must be a valid IANA timezone');
+  }
 
   return {
-    NODE_ENV: stringValue(values.NODE_ENV, 'development', 'NODE_ENV'),
+    NODE_ENV: nodeEnv,
     PORT: port,
     DATABASE_URL: databaseUrl,
     AUTH_PROVIDER: authProvider,
     IDEMPOTENCY_TTL_HOURS: ttlHours,
+    PLATFORM_ADMIN_KEY: platformAdminKey,
+    APP_TIMEZONE: appTimezone,
+    CUSTOMER_FILE_STORAGE_PATH: customerFileStoragePath,
   };
 }
