@@ -1,10 +1,11 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Visit, VisitStatus } from '@prisma/client';
+import { Prisma, Visit, VisitStatus } from '@prisma/client';
 import type { AuthPrincipal } from '../common/auth/auth.types';
 import { PrismaService } from '../common/database/prisma.service';
 import {
@@ -16,6 +17,21 @@ import { CompleteVisitDto } from './dto/complete-visit.dto';
 import { CreateVisitDto } from './dto/create-visit.dto';
 import { ListVisitsDto } from './dto/list-visits.dto';
 import { UpdateVisitDto } from './dto/update-visit.dto';
+import { UpdateVisitResultDto } from './dto/update-visit-result.dto';
+
+const visitDetailInclude = {
+  customer: {
+    select: { id: true, name: true, email: true, phone: true, address: true },
+  },
+  assignedUser: { select: { id: true, displayName: true, email: true } },
+  tasks: {
+    where: { deletedAt: null },
+    include: {
+      assignedUser: { select: { id: true, displayName: true } },
+    },
+    orderBy: [{ status: 'asc' as const }, { dueAt: 'asc' as const }],
+  },
+} satisfies Prisma.VisitInclude;
 
 @Injectable()
 export class VisitsService {
@@ -24,9 +40,12 @@ export class VisitsService {
   async list(
     principal: AuthPrincipal,
     query: ListVisitsDto,
-  ): Promise<CursorPage<Visit>> {
+  ): Promise<CursorPage<VisitListItem>> {
     const cursorId = decodeCursor(query.cursor);
     if (cursorId) await this.assertCursor(principal.organizationId, cursorId);
+    if (query.from && query.to && new Date(query.from) >= new Date(query.to)) {
+      throw new BadRequestException('from must be earlier than to');
+    }
 
     const rows = await this.prisma.visit.findMany({
       where: {
@@ -37,6 +56,18 @@ export class VisitsService {
           ? { assignedUserId: query.assignedUserId }
           : {}),
         ...(query.status ? { status: query.status } : {}),
+        ...(query.from || query.to
+          ? {
+              scheduledAt: {
+                ...(query.from ? { gte: new Date(query.from) } : {}),
+                ...(query.to ? { lt: new Date(query.to) } : {}),
+              },
+            }
+          : {}),
+      },
+      include: {
+        customer: { select: { id: true, name: true } },
+        assignedUser: { select: { id: true, displayName: true } },
       },
       orderBy: { id: 'asc' },
       take: query.limit + 1,
@@ -45,9 +76,10 @@ export class VisitsService {
     return toCursorPage(rows, query.limit);
   }
 
-  async get(principal: AuthPrincipal, id: string): Promise<Visit> {
+  async get(principal: AuthPrincipal, id: string) {
     const visit = await this.prisma.visit.findFirst({
       where: { id, organizationId: principal.organizationId, deletedAt: null },
+      include: visitDetailInclude,
     });
     if (!visit) throw new NotFoundException('Visit not found');
     return visit;
@@ -79,12 +111,14 @@ export class VisitsService {
     dto: UpdateVisitDto,
   ): Promise<Visit> {
     await this.get(principal, id);
-    if (dto.customerId || dto.assignedUserId) {
+    if (dto.customerId || dto.assignedUserId !== undefined) {
       const current = await this.get(principal, id);
       await this.assertReferences(
         principal.organizationId,
         dto.customerId ?? current.customerId,
-        dto.assignedUserId ?? current.assignedUserId ?? undefined,
+        (dto.assignedUserId === undefined
+          ? current.assignedUserId
+          : dto.assignedUserId) ?? undefined,
       );
     }
     return this.prisma.visit.update({
@@ -134,29 +168,143 @@ export class VisitsService {
     id: string,
     dto: CompleteVisitDto,
   ): Promise<Visit> {
-    const result = await this.prisma.visit.updateMany({
-      where: {
-        id,
-        organizationId: principal.organizationId,
-        deletedAt: null,
-        status: VisitStatus.IN_PROGRESS,
-      },
-      data: {
-        status: VisitStatus.COMPLETED,
-        completedAt: new Date(),
-        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-        updatedBy: principal.userId,
-      },
+    const visit = await this.get(principal, id);
+    if (visit.status !== VisitStatus.IN_PROGRESS) {
+      throw new ConflictException(
+        `Cannot complete a visit with status ${visit.status}`,
+      );
+    }
+    if (
+      dto.createFollowUpTask &&
+      (!dto.nextAction?.trim() || !dto.followUpAt)
+    ) {
+      throw new BadRequestException(
+        'nextAction and followUpAt are required for a follow-up task',
+      );
+    }
+    if (dto.followUpAssignedUserId) {
+      await this.assertReferences(
+        principal.organizationId,
+        visit.customerId,
+        dto.followUpAssignedUserId,
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.visit.updateMany({
+        where: {
+          id,
+          organizationId: principal.organizationId,
+          deletedAt: null,
+          status: VisitStatus.IN_PROGRESS,
+        },
+        data: {
+          status: VisitStatus.COMPLETED,
+          completedAt: new Date(),
+          ...(dto.notes !== undefined
+            ? { notes: dto.notes.trim() || null }
+            : {}),
+          ...(dto.outcome !== undefined ? { outcome: dto.outcome } : {}),
+          ...(dto.resultSummary !== undefined
+            ? { resultSummary: dto.resultSummary?.trim() || null }
+            : {}),
+          ...(dto.nextAction !== undefined
+            ? { nextAction: dto.nextAction?.trim() || null }
+            : {}),
+          ...(dto.followUpAt !== undefined
+            ? { followUpAt: dto.followUpAt }
+            : {}),
+          updatedBy: principal.userId,
+        },
+      });
+      if (result.count === 0) {
+        throw new ConflictException('Visit was already completed');
+      }
+
+      let followUpTaskId: string | null = null;
+      if (dto.createFollowUpTask && dto.nextAction && dto.followUpAt) {
+        const task = await tx.task.create({
+          data: {
+            organizationId: principal.organizationId,
+            customerId: visit.customerId,
+            visitId: id,
+            assignedUserId: dto.followUpAssignedUserId ?? visit.assignedUserId,
+            title: dto.nextAction.trim(),
+            description: 'Ziyaret sonucundan oluşturulan takip görevi',
+            dueAt: dto.followUpAt,
+            createdBy: principal.userId,
+            updatedBy: principal.userId,
+          },
+        });
+        followUpTaskId = task.id;
+      }
+      await tx.auditLog.create({
+        data: {
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'visit.completed',
+          entityType: 'Visit',
+          entityId: id,
+          metadata: {
+            outcome: dto.outcome ?? null,
+            followUpTaskId,
+          },
+        },
+      });
+      return tx.visit.findUniqueOrThrow({
+        where: { id },
+        include: visitDetailInclude,
+      });
     });
-    if (result.count === 0)
-      await this.throwActionError(principal, id, 'complete');
-    return this.get(principal, id);
+  }
+
+  async updateResult(
+    principal: AuthPrincipal,
+    id: string,
+    dto: UpdateVisitResultDto,
+  ) {
+    const visit = await this.get(principal, id);
+    if (visit.status !== VisitStatus.COMPLETED) {
+      throw new ConflictException('Only completed visit results can be edited');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.visit.update({
+        where: {
+          organizationId_id: { organizationId: principal.organizationId, id },
+        },
+        data: {
+          ...(dto.outcome !== undefined ? { outcome: dto.outcome } : {}),
+          ...(dto.resultSummary !== undefined
+            ? { resultSummary: dto.resultSummary?.trim() || null }
+            : {}),
+          ...(dto.nextAction !== undefined
+            ? { nextAction: dto.nextAction?.trim() || null }
+            : {}),
+          ...(dto.followUpAt !== undefined
+            ? { followUpAt: dto.followUpAt }
+            : {}),
+          updatedBy: principal.userId,
+        },
+        include: visitDetailInclude,
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId: principal.organizationId,
+          actorUserId: principal.userId,
+          action: 'visit.result_updated',
+          entityType: 'Visit',
+          entityId: id,
+          metadata: { fields: Object.keys(dto) },
+        },
+      });
+      return updated;
+    });
   }
 
   private async assertReferences(
     organizationId: string,
     customerId: string,
-    assignedUserId?: string,
+    assignedUserId?: string | null,
   ): Promise<void> {
     const [customer, user] = await Promise.all([
       this.prisma.customer.findFirst({
@@ -209,3 +357,10 @@ export class VisitsService {
     if (!cursor) throw new NotFoundException('Pagination cursor not found');
   }
 }
+
+type VisitListItem = Prisma.VisitGetPayload<{
+  include: {
+    customer: { select: { id: true; name: true } };
+    assignedUser: { select: { id: true; displayName: true } };
+  };
+}>;

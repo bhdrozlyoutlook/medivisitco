@@ -41,7 +41,7 @@ export class AuthGuard implements CanActivate {
         organizationId: identity.organizationId,
         isActive: true,
         deletedAt: null,
-        organization: { deletedAt: null },
+        organization: { deletedAt: null, status: 'ACTIVE' },
       },
       include: {
         userRoles: {

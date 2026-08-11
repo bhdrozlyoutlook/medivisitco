@@ -14,6 +14,13 @@ import { HealthModule } from './health/health.module';
 import { IdentityModule } from './identity/identity.module';
 import { MeModule } from './me/me.module';
 import { VisitsModule } from './visits/visits.module';
+import { SignupRequestsModule } from './signup-requests/signup-requests.module';
+import { PlatformModule } from './platform/platform.module';
+import { DashboardModule } from './dashboard/dashboard.module';
+import { ReportsModule } from './reports/reports.module';
+import { SettingsModule } from './settings/settings.module';
+import { TasksModule } from './tasks/tasks.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
@@ -30,6 +37,13 @@ import { VisitsModule } from './visits/visits.module';
     IdentityModule,
     CustomersModule,
     VisitsModule,
+    SignupRequestsModule,
+    PlatformModule,
+    DashboardModule,
+    ReportsModule,
+    SettingsModule,
+    TasksModule,
+    NotificationsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

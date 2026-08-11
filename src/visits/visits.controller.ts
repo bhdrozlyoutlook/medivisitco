@@ -19,6 +19,7 @@ import { CompleteVisitDto } from './dto/complete-visit.dto';
 import { CreateVisitDto } from './dto/create-visit.dto';
 import { ListVisitsDto } from './dto/list-visits.dto';
 import { UpdateVisitDto } from './dto/update-visit.dto';
+import { UpdateVisitResultDto } from './dto/update-visit-result.dto';
 import { VisitsService } from './visits.service';
 
 @Controller('v1/visits')
@@ -92,5 +93,15 @@ export class VisitsController {
     @Body() dto: CompleteVisitDto,
   ) {
     return this.visits.complete(principal, id, dto);
+  }
+
+  @Patch(':id/result')
+  @RequirePermissions('visits.write')
+  updateResult(
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateVisitResultDto,
+  ) {
+    return this.visits.updateResult(principal, id, dto);
   }
 }

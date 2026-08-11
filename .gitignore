@@ -7,3 +7,5 @@ coverage/
 *.log
 *.tsbuildinfo
 .DS_Store
+design-reference/
+uploads/

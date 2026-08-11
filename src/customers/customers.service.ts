@@ -51,6 +51,120 @@ export class CustomersService {
     return customer;
   }
 
+  async getProfile(principal: AuthPrincipal, id: string) {
+    const customer = await this.get(principal, id);
+    const baseWhere = {
+      organizationId: principal.organizationId,
+      customerId: id,
+      deletedAt: null,
+    } as const;
+    const [
+      visits,
+      tasks,
+      notes,
+      attachments,
+      contacts,
+      team,
+      visitCount,
+      completedVisitCount,
+      openTaskCount,
+      completedTaskCount,
+      noteCount,
+      attachmentCount,
+      contactCount,
+    ] = await Promise.all([
+      this.prisma.visit.findMany({
+        where: baseWhere,
+        include: {
+          assignedUser: { select: { id: true, displayName: true } },
+        },
+        orderBy: [
+          { scheduledAt: { sort: 'desc', nulls: 'last' } },
+          { createdAt: 'desc' },
+        ],
+        take: 50,
+      }),
+      this.prisma.task.findMany({
+        where: baseWhere,
+        include: {
+          assignedUser: { select: { id: true, displayName: true } },
+          visit: { select: { id: true, title: true, scheduledAt: true } },
+        },
+        orderBy: [
+          { status: 'asc' },
+          { dueAt: { sort: 'asc', nulls: 'last' } },
+          { createdAt: 'desc' },
+        ],
+        take: 50,
+      }),
+      this.prisma.customerNote.findMany({
+        where: baseWhere,
+        include: {
+          author: { select: { id: true, displayName: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      this.prisma.customerAttachment.findMany({
+        where: baseWhere,
+        include: {
+          author: { select: { id: true, displayName: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      this.prisma.customerContact.findMany({
+        where: baseWhere,
+        orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }, { id: 'asc' }],
+        take: 50,
+      }),
+      this.prisma.user.findMany({
+        where: {
+          organizationId: principal.organizationId,
+          deletedAt: null,
+          isActive: true,
+        },
+        select: { id: true, displayName: true, email: true },
+        orderBy: { displayName: 'asc' },
+      }),
+      this.prisma.visit.count({ where: baseWhere }),
+      this.prisma.visit.count({
+        where: { ...baseWhere, status: 'COMPLETED' },
+      }),
+      this.prisma.task.count({
+        where: { ...baseWhere, status: 'OPEN' },
+      }),
+      this.prisma.task.count({
+        where: { ...baseWhere, status: 'COMPLETED' },
+      }),
+      this.prisma.customerNote.count({ where: baseWhere }),
+      this.prisma.customerAttachment.count({ where: baseWhere }),
+      this.prisma.customerContact.count({ where: baseWhere }),
+    ]);
+
+    return {
+      customer,
+      stats: {
+        visitCount,
+        completedVisitCount,
+        openTaskCount,
+        completedTaskCount,
+        noteCount,
+        attachmentCount,
+        contactCount,
+      },
+      visits,
+      tasks,
+      notes,
+      attachments: attachments.map((attachment) => ({
+        ...attachment,
+        sizeBytes: Number(attachment.sizeBytes),
+      })),
+      contacts,
+      team,
+    };
+  }
+
   create(principal: AuthPrincipal, dto: CreateCustomerDto): Promise<Customer> {
     return this.prisma.customer.create({
       data: {
